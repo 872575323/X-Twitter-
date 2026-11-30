@@ -1,6 +1,30 @@
+# 网页浏览增强用户脚本
+
+本仓库包含两个 Tampermonkey 用户脚本：
+
+| 脚本 | 适用网站 | 安装 |
+|---|---|---|
+| X/Twitter 浏览增强器 | x.com | [x-enhancer.user.js](https://raw.githubusercontent.com/872575323/X-Twitter-/main/x-enhancer.user.js) |
+| 微博精简布局 | weibo.com | [weibo-clean.user.js](https://raw.githubusercontent.com/872575323/X-Twitter-/main/weibo-clean.user.js) |
+
+装好 [Tampermonkey](https://www.tampermonkey.net/) 后点上表的安装链接即可。两个脚本都带 `@updateURL`，会从本仓库自动更新。
+
+## 微博精简布局
+
+只调整微博网页版的布局，颜色、字体、卡片、评论区保持原样。纯 CSS 实现，页面开始加载时注入，刷新不会闪出原布局。没有设置面板，不需要时在 Tampermonkey 里关掉脚本即可。
+
+- 隐藏右侧栏：微博热搜、可能感兴趣的人、页脚等。
+- 顶部菜单高度从 60px 降到 40px，按钮位置和功能不变。
+- 左侧菜单贴到窗口最左边，滚动时固定在顶部菜单下方。
+- 信息流铺满剩余宽度；图片九宫格和视频最宽 540px，作者头像从 52px 缩到 36px。
+
+已在首页、热门、正文页、个人主页上验证。微博的 class 名带版本哈希，脚本只匹配固定前缀（如 `_side_`、`_content_`），微博改版后可能需要调整。
+
+---
+
 # X/Twitter 浏览增强器
 
-一个 Tampermonkey 用户脚本，让 X（Twitter）网页版更适合宽屏阅读：双列信息流、可折叠左侧菜单、隐藏右侧栏和推广推文。
+让 X（Twitter）网页版更适合宽屏阅读：双列信息流、可折叠左侧菜单、隐藏右侧栏和推广推文。
 
 ## 功能
 

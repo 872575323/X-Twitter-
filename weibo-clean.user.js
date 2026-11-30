@@ -82,6 +82,21 @@ GM_addStyle(`
     flex: 1 1 auto !important;
   }
 
+  /* 微博作者头像：52px → 36px（微博用内联 style 写的尺寸，需要 !important 覆盖） */
+  #app main article header .woo-avatar-main {
+    width: 36px !important;
+    height: 36px !important;
+  }
+  /* 头像外层占位保持原来的 62px，让昵称继续和正文左对齐 */
+  #app main article header > a:has(.woo-avatar-main) {
+    width: 62px !important;
+    flex-shrink: 0 !important;
+  }
+  #app main article header .woo-avatar-icon {
+    transform: scale(0.75);
+    transform-origin: right bottom;
+  }
+
   /* 信息流变宽后图片和视频跟着放大，这里限制回原版大小（约 540px 宽） */
   #app main article .picture > .woo-box-wrap,
   #app main article [class*="_videoBox_"] {
