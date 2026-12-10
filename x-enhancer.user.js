@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/872575323/X-Twitter-/issues
 // @downloadURL  https://raw.githubusercontent.com/872575323/X-Twitter-/main/x-enhancer.user.js
 // @updateURL    https://raw.githubusercontent.com/872575323/X-Twitter-/main/x-enhancer.user.js
-// @version      2.2.0
+// @version      2.3.0
 // @description  优化 X/Twitter 浏览体验：可折叠左侧菜单、隐藏右侧广告、双列布局、清爽阅读模式
 // @author       Kiro
 // @match        https://x.com/*
@@ -213,101 +213,17 @@
   };
 
   // ==================== 左侧菜单折叠样式 ====================
+  // 新版左栏自己用 --x-sidebar-expanded 控制宽度、文字和发帖按钮，强制为 0 就是图标栏
   function updateSidebarStyle() {
     if (CONFIG.sidebarCollapsed) {
       dynamicStyles.sidebar.textContent = `
-        /* ===== 折叠左侧导航栏 ===== */
-
-        /* 1. header 本身：取消 flex-grow，固定窄宽度 */
-        header[role="banner"] {
-          flex-grow: 0 !important;
-          flex-shrink: 0 !important;
-          width: 88px !important;
-          min-width: 88px !important;
-          max-width: 88px !important;
-        }
-
-        /* 2. header 内部所有层级容器宽度锁定 */
-        header[role="banner"] > div,
-        header[role="banner"] > div > div,
-        header[role="banner"] > div > div > div {
-          width: 88px !important;
-          min-width: 88px !important;
-        }
-
-        /* 3. 隐藏导航菜单项中的文字标签（保留图标 SVG） */
-        header[role="banner"] nav[role="navigation"] a > div > div[dir="ltr"],
-        header[role="banner"] nav[role="navigation"] button > div > div[dir="ltr"] {
-          display: none !important;
-        }
-
-        /* 4. 隐藏 Premium 优惠标签（"50% 优惠"徽章） */
-        header[role="banner"] nav[role="navigation"] a > div > div:last-child:not(:first-child):not([dir]) {
-          display: none !important;
-        }
-
-        /* 5. 导航菜单项居中对齐（只去左右内边距，保留上下间距） */
-        header[role="banner"] nav[role="navigation"] {
-          align-items: center !important;
-        }
-        header[role="banner"] nav[role="navigation"] a > div,
-        header[role="banner"] nav[role="navigation"] button > div {
-          justify-content: center !important;
-          padding-left: 12px !important;
-          padding-right: 12px !important;
-        }
-
-        /* 6. "发帖"按钮：变成圆形图标按钮 */
-        a[data-testid="SideNav_NewTweet_Button"] {
-          width: 50px !important;
-          height: 50px !important;
-          padding: 0 !important;
-          min-width: 50px !important;
-          border-radius: 50% !important;
-          justify-content: center !important;
-          align-items: center !important;
-        }
-        a[data-testid="SideNav_NewTweet_Button"] > div {
-          display: none !important;
-        }
-        /* 新版按钮折叠后没有自带图标，用伪元素补一个 + */
-        a[data-testid="SideNav_NewTweet_Button"]::before {
-          content: "+";
-          color: #fff;
-          font-size: 30px;
-          line-height: 1;
-          font-weight: 300;
-        }
-
-        /* 7. 底部用户信息面板：隐藏用户名和 @handle，只保留头像 */
-        button[data-testid="SideNav_AccountSwitcher_Button"] {
-          width: 50px !important;
-          min-width: 50px !important;
-          padding: 0 !important;
-          justify-content: center !important;
-        }
-        /* 新版结构：button > [头像, 用户名, ...]，只保留第一个子元素（头像） */
-        button[data-testid="SideNav_AccountSwitcher_Button"] > div:not(:first-child) {
-          display: none !important;
-        }
-
-        /* 8. 过渡动画 */
-        header[role="banner"],
-        header[role="banner"] > div,
-        header[role="banner"] > div > div,
-        header[role="banner"] > div > div > div {
-          transition: width 0.3s ease, min-width 0.3s ease, max-width 0.3s ease !important;
+        [class*="72px+184px"] {
+          --x-sidebar-expanded: 0 !important;
+          --x-sidebar-open: 0 !important;
         }
       `;
     } else {
-      dynamicStyles.sidebar.textContent = `
-        header[role="banner"],
-        header[role="banner"] > div,
-        header[role="banner"] > div > div,
-        header[role="banner"] > div > div > div {
-          transition: width 0.3s ease, min-width 0.3s ease, max-width 0.3s ease !important;
-        }
-      `;
+      dynamicStyles.sidebar.textContent = '';
     }
   }
 
@@ -315,46 +231,33 @@
   function updateRightSidebarStyle() {
     if (CONFIG.rightSidebarHidden) {
       dynamicStyles.rightSidebar.textContent = `
-        /* 隐藏右侧边栏 */
-        div[data-testid="sidebarColumn"] {
+        /* 右侧推荐栏是 main 旁边的 aside */
+        aside.outline-focus {
           display: none !important;
         }
-        /* 解除主内容区域所有层级的宽度限制 */
-        main[role="main"],
-        main[role="main"] > div,
-        main[role="main"] > div > div,
-        main[role="main"] > div > div > div {
+        :has(> aside.outline-focus) {
+          grid-template-columns: minmax(0, 1fr) !important;
+        }
+        /* 单列时主栏放宽，但不超过原来一屏的阅读宽度 */
+        [class*="--x-main-column-width:600px"] {
+          --x-main-column-width: min(920px, 100%) !important;
+        }
+        main:not(.xe-dual-mode) {
+          max-width: min(920px, 100%) !important;
+        }
+        main [class*="x-timeline-max-width"] {
           max-width: 100% !important;
         }
-        /* primaryColumn 宽度根据是否双列动态调整 */
-        div[data-testid="primaryColumn"] {
-          border-right: none !important;
-        }
-        /* 非双列模式下，单列保持合理阅读宽度 */
-        div[data-testid="primaryColumn"]:not(.xe-dual-mode) {
-          max-width: 900px !important;
-        }
-        /* 双列模式下，彻底解除所有宽度限制 */
-        div[data-testid="primaryColumn"].xe-dual-mode {
-          flex-grow: 1 !important;
-          flex-shrink: 1 !important;
-          max-width: 100% !important;
-          width: 100% !important;
-        }
-        /* 解除 primaryColumn 内部所有层级的 max-width 限制 */
-        div[data-testid="primaryColumn"].xe-dual-mode > *,
-        div[data-testid="primaryColumn"].xe-dual-mode > * > *,
-        div[data-testid="primaryColumn"].xe-dual-mode > * > * > *,
-        div[data-testid="primaryColumn"].xe-dual-mode section,
-        div[data-testid="primaryColumn"].xe-dual-mode section > div,
-        div[data-testid="primaryColumn"].xe-dual-mode section > div > div {
-          max-width: 100% !important;
+        /* 栏变宽之后图片视频仍按原来的尺寸，不跟着放大 */
+        main:not(.xe-dual-mode) article img,
+        main:not(.xe-dual-mode) article video {
+          max-width: 516px !important;
+          height: auto !important;
         }
       `;
     } else {
       dynamicStyles.rightSidebar.textContent = '';
     }
-    // 同步双列模式的 class
     syncDualModeClass();
   }
 
@@ -363,73 +266,35 @@
   // 方案：用 JS 实时修改每个推文的 position/width/left/translateY 实现双列
 
 
-  // 给 primaryColumn 添加/移除双列模式标记 class
+  // 给 main 加上双列标记，单列样式靠 :not(.xe-dual-mode) 让开
   function syncDualModeClass() {
-    const col = document.querySelector('div[data-testid="primaryColumn"]');
+    const col = document.querySelector('main');
     if (!col) return;
-    if (CONFIG.dualColumn) {
-      col.classList.add('xe-dual-mode');
-    } else {
-      col.classList.remove('xe-dual-mode');
-    }
+    col.classList.toggle('xe-dual-mode', !!CONFIG.dualColumn);
   }
 
   function updateDualColumnStyle() {
     syncDualModeClass();
 
     if (CONFIG.dualColumn) {
-      // 用 CSS 变量 + calc() 实现响应式双列，不依赖 JS 计算宽度
-      // --xe-header-w 由 JS 设置，表示左侧菜单宽度
       dynamicStyles.dualColumn.textContent = `
-        /* CSS 变量：左侧菜单宽度，由 JS 动态更新 */
-        :root {
-          --xe-header-w: 88px;
-          --xe-col-gap: 16px;
+        [class*="--x-main-column-width:600px"] {
+          --x-main-column-width: 100% !important;
         }
-
-        /* 双列模式：彻底覆盖 X 原生的 max-width: 600px 限制 */
-        div[data-testid="primaryColumn"].xe-dual-mode {
+        main.xe-dual-mode,
+        main.xe-dual-mode [class*="x-timeline-max-width"] {
           max-width: 100% !important;
           width: 100% !important;
-          flex-grow: 1 !important;
-          flex-shrink: 1 !important;
         }
-
-        /* 覆盖 X 原生 r-1ye8kvj (max-width:600px) 和其他宽度限制 */
-        div[data-testid="primaryColumn"].xe-dual-mode .r-1ye8kvj,
-        div[data-testid="primaryColumn"].xe-dual-mode .r-f8sm7e,
-        div[data-testid="primaryColumn"].xe-dual-mode [class*="r-1ye8kvj"],
-        div[data-testid="primaryColumn"].xe-dual-mode [style*="max-width: 600px"] {
-          max-width: 100% !important;
-        }
-
-        /* 解除上层容器的 max-width 限制 */
-        main[role="main"] > div,
-        main[role="main"] > div > div,
-        main[role="main"] > div > div > div {
-          max-width: 100% !important;
-        }
-
-        /* 双列推文宽度：每列占父容器的一半减去间距 */
-        div[data-testid="cellInnerDiv"].xe-dual-col {
-          width: calc(50% - 8px) !important;
+        main ul > li.xe-dual-col {
           box-sizing: border-box !important;
         }
-        /* 非推文内容（如"推荐关注"）通栏显示 */
-        div[data-testid="cellInnerDiv"].xe-dual-full {
-          width: 100% !important;
-        }
-
-        /* 推文内图片自适应 */
-        div[data-testid="cellInnerDiv"].xe-dual-col img {
+        main ul > li.xe-dual-col img,
+        main ul > li.xe-dual-col video {
           max-width: 100% !important;
           height: auto !important;
         }
-        div[data-testid="cellInnerDiv"].xe-dual-col article {
-          max-width: 100% !important;
-        }
       `;
-      // 更新 CSS 变量中的 header 宽度
       updateHeaderWidthVar();
       scheduleLayout();
     } else {
@@ -438,10 +303,13 @@
     }
   }
 
-  // 更新 CSS 变量中的左侧菜单宽度
+  function sidebarEl() {
+    return document.querySelector('[class*="72px+184px"]');
+  }
+
   function updateHeaderWidthVar() {
-    const header = document.querySelector('header[role="banner"]');
-    const headerWidth = header ? header.offsetWidth : 88;
+    const header = sidebarEl();
+    const headerWidth = header ? header.offsetWidth : 72;
     document.documentElement.style.setProperty('--xe-header-w', headerWidth + 'px');
   }
 
@@ -470,13 +338,18 @@
     return parseFloat(cell.dataset.xeY) || 0;
   }
 
-  // 推广推文：有 article、没有时间戳、带 Ad/推广 标签
-  // 注意：新版 X 的视频推文也带 placementTracking，不能再用它判断广告
+  // 新版时间线：main 里 position:relative 的 ul，每条是 absolute + translateY 的 li
+  function timelineCells() {
+    const lists = [...document.querySelectorAll('main ul')].filter(ul => ul.style.position === 'relative');
+    const ul = lists[lists.length - 1] || null;
+    return ul ? [...ul.children].filter(el => el.tagName === 'LI') : [];
+  }
+
+  // 推广：关于此广告的链接，或整段文字就是 Ad/推广
   function markPromoted(cell) {
-    const article = cell.querySelector('article');
-    const isAd = !!article && !article.querySelector('time') &&
-      [...article.querySelectorAll('span')].some(s => AD_LABEL.test(s.textContent.trim()));
-    cell.classList.toggle('xe-promoted', isAd);
+    const about = cell.querySelector('a[href*="about-this-ad"], a[href*="whythisad"]');
+    const labeled = [...cell.querySelectorAll('span')].some(s => AD_LABEL.test(s.textContent.trim()));
+    cell.classList.toggle('xe-promoted', !!about || labeled);
   }
 
   function setStyle(el, prop, value) {
@@ -488,20 +361,22 @@
     if (!cell.classList.contains('xe-dual-col') && !cell.classList.contains('xe-dual-full')) return;
     cell.classList.remove('xe-dual-col', 'xe-dual-full');
     cell.style.height = '';
-    cell.style.left = '';
+    cell.style.left = '0px';
+    cell.style.width = '100%';
     if (cell.style.transform === cell.dataset.xeTf) cell.style.transform = `translateY(${cell.dataset.xeY || 0}px)`;
     delete cell.dataset.xeTf;
     cellPos.delete(cell);
   }
 
   function resetCells() {
-    document.querySelectorAll('div[data-testid="cellInnerDiv"]').forEach(restoreCell);
+    timelineCells().forEach(restoreCell);
   }
 
   function place(it, col, y) {
     const { cell, h, half } = it;
     cellPos.set(cell, { col, y });
     setStyle(cell, 'height', (half ? (h + ROW_GAP) / 2 : h + ROW_GAP) + 'px');
+    setStyle(cell, 'width', half && col !== -1 ? 'calc(50% - 8px)' : '100%');
     setStyle(cell, 'left', col === 1 ? 'calc(50% + 8px)' : '0px');
     const tf = `translateY(${Math.round(y)}px)`;
     if (cell.style.transform !== tf) {
@@ -511,13 +386,13 @@
   }
 
   function runLayout() {
-    const cells = [...document.querySelectorAll('div[data-testid="cellInnerDiv"]')];
+    const cells = timelineCells();
     cells.forEach(markPromoted);
     if (!CONFIG.dualColumn || cells.length === 0) return;
     syncDualModeClass();
 
-    const header = document.querySelector('header[role="banner"]');
-    const available = document.documentElement.clientWidth - (header ? header.offsetWidth : 88) - 32;
+    const header = sidebarEl();
+    const available = document.documentElement.clientWidth - (header ? header.offsetWidth : 72) - 32;
     if (available < 700) { resetCells(); return; } // 窗口太窄，回退单列
 
     // 收集参与布局的 cell：推文占半列，其他可见内容（如"推荐关注"标题）通栏，过矮的哨兵保持 X 原位
@@ -593,8 +468,8 @@
       for (const m of muts) {
         const t = m.target;
         if (m.type === 'attributes') {
-          if (t.dataset && t.dataset.testid === 'cellInnerDiv' && t.style.transform !== t.dataset.xeTf) return scheduleLayout();
-        } else if (t.closest && t.closest('div[data-testid="primaryColumn"]')) {
+          if (t.tagName === 'LI' && t.style.transform !== t.dataset.xeTf) return scheduleLayout();
+        } else if (t.closest && t.closest('main')) {
           return scheduleLayout();
         }
       }
@@ -607,7 +482,7 @@
       dynamicStyles.promoted.textContent = `
         /* 隐藏推广/广告推文 */
         /* xe-promoted 由 markPromoted() 标记 */
-        div[data-testid="cellInnerDiv"].xe-promoted {
+        main ul > li.xe-promoted {
           display: none !important;
         }
       `;
@@ -623,7 +498,6 @@
         /* 隐藏 Grok 按钮和入口 */
         a[href="/i/grok"],
         a[href*="grok.com"],
-        div[data-testid="GrokDrawer"],
         button[aria-label*="Grok"],
         a[aria-label*="Grok"] {
           display: none !important;
@@ -638,8 +512,8 @@
   function updateFloatingComposeStyle() {
     if (CONFIG.hideFloatingCompose) {
       dynamicStyles.floatingCompose.textContent = `
-        a[data-testid="SideNav_NewTweet_Button"],
-        a[href="/compose/post"] {
+        a[href="/compose/post"],
+        a[href^="/compose/post?"] {
           display: none !important;
         }
       `;
@@ -652,23 +526,9 @@
   function updateCompactStyle() {
     if (CONFIG.compactMode) {
       dynamicStyles.compact.textContent = `
-        div[data-testid="cellInnerDiv"] {
+        main ul > li article {
           padding-top: 4px !important;
           padding-bottom: 4px !important;
-        }
-        article[data-testid="tweet"] {
-          padding: 8px 12px !important;
-        }
-        div[data-testid="Tweet-User-Avatar"] {
-          width: 36px !important;
-          height: 36px !important;
-        }
-        div[data-testid="Tweet-User-Avatar"] img {
-          width: 36px !important;
-          height: 36px !important;
-        }
-        div[role="group"] {
-          margin-top: 4px !important;
         }
       `;
     } else {
@@ -939,7 +799,7 @@
         });
         scheduleLayout();
 
-        console.log('[X 浏览增强器] v2.2.0 已加载 ✓');
+        console.log('[X 浏览增强器] v2.3.0 已加载 ✓');
       }
     }, 100);
   }
