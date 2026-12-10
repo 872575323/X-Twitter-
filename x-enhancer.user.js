@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/872575323/X-Twitter-/issues
 // @downloadURL  https://raw.githubusercontent.com/872575323/X-Twitter-/main/x-enhancer.user.js
 // @updateURL    https://raw.githubusercontent.com/872575323/X-Twitter-/main/x-enhancer.user.js
-// @version      2.3.0
+// @version      2.4.6
 // @description  优化 X/Twitter 浏览体验：可折叠左侧菜单、隐藏右侧广告、双列布局、清爽阅读模式
 // @author       Kiro
 // @match        https://x.com/*
@@ -35,6 +35,8 @@
     hideFloatingCompose: GM_getValue('hideFloatingCompose', false),
     // 是否启用紧凑模式（减少间距）
     compactMode: GM_getValue('compactMode', false),
+    // 图片和视频相对原来 516px 的百分比，100 为原大
+    mediaScale: GM_getValue('mediaScale', 100),
   };
 
   // ==================== 样式注入 ====================
@@ -190,6 +192,19 @@
       font-size: 11px;
       font-family: monospace;
     }
+    .xe-range {
+      flex-wrap: wrap;
+    }
+    .xe-range input[type="range"] {
+      width: 100%;
+      margin: 4px 0 0;
+      accent-color: #1d9bf0;
+    }
+    .xe-range-value {
+      color: #8899a6;
+      font-size: 12px;
+      margin-left: 8px;
+    }
   `);
 
   // ==================== 动态样式管理 ====================
@@ -210,21 +225,69 @@
     grok: createStyleElement('xe-grok-style'),
     floatingCompose: createStyleElement('xe-floating-compose-style'),
     compact: createStyleElement('xe-compact-style'),
+    media: createStyleElement('xe-media-style'),
   };
 
   // ==================== 左侧菜单折叠样式 ====================
-  // 新版左栏自己用 --x-sidebar-expanded 控制宽度、文字和发帖按钮，强制为 0 就是图标栏
+  // 新版左栏宽度、文字、发帖按钮都看 --x-sidebar-expanded。
+  // 窗口不到 1280px 时 X 自己算出来是 0，只清样式等于没展开，所以两个方向都要强制写。
   function updateSidebarStyle() {
-    if (CONFIG.sidebarCollapsed) {
-      dynamicStyles.sidebar.textContent = `
-        [class*="72px+184px"] {
-          --x-sidebar-expanded: 0 !important;
-          --x-sidebar-open: 0 !important;
-        }
-      `;
-    } else {
-      dynamicStyles.sidebar.textContent = '';
-    }
+    const expanded = CONFIG.sidebarCollapsed ? '0' : '1';
+    const oldCollapsed = CONFIG.sidebarCollapsed ? `
+      header[role="banner"] {
+        flex-grow: 0 !important;
+        flex-shrink: 0 !important;
+        width: 88px !important;
+        min-width: 88px !important;
+        max-width: 88px !important;
+      }
+      header[role="banner"] > div,
+      header[role="banner"] > div > div,
+      header[role="banner"] > div > div > div {
+        width: 88px !important;
+        min-width: 88px !important;
+      }
+      header[role="banner"] nav[role="navigation"] a > div > div[dir="ltr"],
+      header[role="banner"] nav[role="navigation"] button > div > div[dir="ltr"] {
+        display: none !important;
+      }
+      header[role="banner"] nav[role="navigation"] a > div,
+      header[role="banner"] nav[role="navigation"] button > div {
+        justify-content: center !important;
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+      }
+      a[data-testid="SideNav_NewTweet_Button"] {
+        width: 50px !important;
+        height: 50px !important;
+        min-width: 50px !important;
+        padding: 0 !important;
+        border-radius: 50% !important;
+        justify-content: center !important;
+      }
+      a[data-testid="SideNav_NewTweet_Button"] > div { display: none !important; }
+      a[data-testid="SideNav_NewTweet_Button"]::before {
+        content: "+";
+        color: #fff;
+        font-size: 30px;
+        line-height: 1;
+      }
+      button[data-testid="SideNav_AccountSwitcher_Button"] {
+        width: 50px !important;
+        min-width: 50px !important;
+        padding: 0 !important;
+        justify-content: center !important;
+      }
+      button[data-testid="SideNav_AccountSwitcher_Button"] > div:not(:first-child) {
+        display: none !important;
+      }
+    ` : '';
+    dynamicStyles.sidebar.textContent = oldCollapsed + `
+      [class*="72px+184px"] {
+        --x-sidebar-expanded: ${expanded} !important;
+      }
+    `;
+    requestAnimationFrame(updateToggleButton);
   }
 
   // ==================== 右侧边栏隐藏样式 ====================
@@ -232,11 +295,20 @@
     if (CONFIG.rightSidebarHidden) {
       dynamicStyles.rightSidebar.textContent = `
         /* 右侧推荐栏是 main 旁边的 aside */
-        aside.outline-focus {
+        aside[class*="outline-focus"],
+        div[data-testid="sidebarColumn"] {
           display: none !important;
         }
-        :has(> aside.outline-focus) {
+        [class*="x-main-column-width)_minmax"] {
           grid-template-columns: minmax(0, 1fr) !important;
+        }
+        div[data-testid="primaryColumn"]:not(.xe-dual-mode) {
+          max-width: 900px !important;
+        }
+        /* 旧版帖子外面还有一层 max-width:600px，不拆掉的话右边会空一截 */
+        div[data-testid="primaryColumn"] [style*="max-width: 600px"],
+        div[data-testid="primaryColumn"] [style*="max-width:600px"] {
+          max-width: 100% !important;
         }
         /* 单列时主栏放宽，但不超过原来一屏的阅读宽度 */
         [class*="--x-main-column-width:600px"] {
@@ -247,12 +319,6 @@
         }
         main [class*="x-timeline-max-width"] {
           max-width: 100% !important;
-        }
-        /* 栏变宽之后图片视频仍按原来的尺寸，不跟着放大 */
-        main:not(.xe-dual-mode) article img,
-        main:not(.xe-dual-mode) article video {
-          max-width: 516px !important;
-          height: auto !important;
         }
       `;
     } else {
@@ -268,9 +334,9 @@
 
   // 给 main 加上双列标记，单列样式靠 :not(.xe-dual-mode) 让开
   function syncDualModeClass() {
-    const col = document.querySelector('main');
-    if (!col) return;
-    col.classList.toggle('xe-dual-mode', !!CONFIG.dualColumn);
+    document.querySelectorAll('main, [data-testid="primaryColumn"]').forEach(col => {
+      col.classList.toggle('xe-dual-mode', !!CONFIG.dualColumn);
+    });
   }
 
   function updateDualColumnStyle() {
@@ -278,21 +344,24 @@
 
     if (CONFIG.dualColumn) {
       dynamicStyles.dualColumn.textContent = `
-        [class*="--x-main-column-width:600px"] {
-          --x-main-column-width: 100% !important;
-        }
         main.xe-dual-mode,
-        main.xe-dual-mode [class*="x-timeline-max-width"] {
-          max-width: 100% !important;
+        main.xe-dual-mode [class*="x-timeline-max-width"],
+        div[data-testid="primaryColumn"].xe-dual-mode,
+        div[data-testid="primaryColumn"].xe-dual-mode [style*="max-width: 600px"],
+        div[data-testid="primaryColumn"].xe-dual-mode [style*="max-width:600px"] {
+          max-width: none !important;
           width: 100% !important;
         }
-        main ul > li.xe-dual-col {
+        main ul > li.xe-dual-col,
+        div[data-testid="cellInnerDiv"].xe-dual-col {
           box-sizing: border-box !important;
+        }
+        div[data-testid="cellInnerDiv"].xe-dual-full {
+          width: 100% !important;
         }
         main ul > li.xe-dual-col img,
         main ul > li.xe-dual-col video {
           max-width: 100% !important;
-          height: auto !important;
         }
       `;
       updateHeaderWidthVar();
@@ -304,7 +373,7 @@
   }
 
   function sidebarEl() {
-    return document.querySelector('[class*="72px+184px"]');
+    return document.querySelector('header[role="banner"]') || document.querySelector('[class*="72px+184px"]');
   }
 
   function updateHeaderWidthVar() {
@@ -338,8 +407,9 @@
     return parseFloat(cell.dataset.xeY) || 0;
   }
 
-  // 新版时间线：main 里 position:relative 的 ul，每条是 absolute + translateY 的 li
   function timelineCells() {
+    const oldCells = document.querySelectorAll('div[data-testid="cellInnerDiv"]');
+    if (oldCells.length) return [...oldCells];
     const lists = [...document.querySelectorAll('main ul')].filter(ul => ul.style.position === 'relative');
     const ul = lists[lists.length - 1] || null;
     return ul ? [...ul.children].filter(el => el.tagName === 'LI') : [];
@@ -361,8 +431,13 @@
     if (!cell.classList.contains('xe-dual-col') && !cell.classList.contains('xe-dual-full')) return;
     cell.classList.remove('xe-dual-col', 'xe-dual-full');
     cell.style.height = '';
-    cell.style.left = '0px';
-    cell.style.width = '100%';
+    if (cell.dataset.testid === 'cellInnerDiv') {
+      cell.style.left = '';
+      cell.style.width = '';
+    } else {
+      cell.style.left = '0px';
+      cell.style.width = '100%';
+    }
     if (cell.style.transform === cell.dataset.xeTf) cell.style.transform = `translateY(${cell.dataset.xeY || 0}px)`;
     delete cell.dataset.xeTf;
     cellPos.delete(cell);
@@ -386,6 +461,7 @@
   }
 
   function runLayout() {
+    applyMediaBoxes();
     const cells = timelineCells();
     cells.forEach(markPromoted);
     if (!CONFIG.dualColumn || cells.length === 0) return;
@@ -468,7 +544,7 @@
       for (const m of muts) {
         const t = m.target;
         if (m.type === 'attributes') {
-          if (t.tagName === 'LI' && t.style.transform !== t.dataset.xeTf) return scheduleLayout();
+          if ((t.tagName === 'LI' || (t.dataset && t.dataset.testid === 'cellInnerDiv')) && t.style.transform !== t.dataset.xeTf) return scheduleLayout();
         } else if (t.closest && t.closest('main')) {
           return scheduleLayout();
         }
@@ -482,6 +558,7 @@
       dynamicStyles.promoted.textContent = `
         /* 隐藏推广/广告推文 */
         /* xe-promoted 由 markPromoted() 标记 */
+        div[data-testid="cellInnerDiv"].xe-promoted,
         main ul > li.xe-promoted {
           display: none !important;
         }
@@ -512,6 +589,7 @@
   function updateFloatingComposeStyle() {
     if (CONFIG.hideFloatingCompose) {
       dynamicStyles.floatingCompose.textContent = `
+        a[data-testid="SideNav_NewTweet_Button"],
         a[href="/compose/post"],
         a[href^="/compose/post?"] {
           display: none !important;
@@ -522,7 +600,93 @@
     }
   }
 
-  // ==================== 紧凑模式 ====================
+  // 单图缩外框；多图缩整组格子，不逐张写死宽度，否则宫格还是撑满一行
+  const MEDIA_LINK = 'a[href*="/photo/"], a[href*="/video/"]';
+
+  function mediaWidthPx() {
+    const scale = Math.min(100, Math.max(30, Number(CONFIG.mediaScale) || 100));
+    return Math.round(516 * scale / 100);
+  }
+
+  function hasForeignChild(el) {
+    for (const child of el.children) {
+      if (child.matches(MEDIA_LINK) || child.querySelector(MEDIA_LINK)) continue;
+      if ((child.innerText || '').trim().length > 4) return true;
+    }
+    return false;
+  }
+
+  function tightMediaBox(link) {
+    let best = link;
+    let node = link;
+    while (node.parentElement && node.parentElement.tagName !== 'ARTICLE' && node.parentElement.tagName !== 'MAIN') {
+      const parent = node.parentElement;
+      if (hasForeignChild(parent)) break;
+      best = parent;
+      node = parent;
+    }
+    return best;
+  }
+
+  function isPreviewCard(a) {
+    const href = a.getAttribute('href') || '';
+    if (href.indexOf('http') !== 0) return false;
+    if (href.indexOf('/photo/') >= 0 || href.indexOf('/video/') >= 0) return false;
+    if (href.indexOf('https://x.com') === 0 || href.indexOf('https://twitter.com') === 0) return false;
+    return !!a.querySelector('img');
+  }
+
+  function applyMediaBoxes() {
+    const width = mediaWidthPx() + 'px';
+    const boxes = new Set();
+    document.querySelectorAll('main article').forEach(article => {
+      article.querySelectorAll(MEDIA_LINK).forEach(link => {
+        const box = tightMediaBox(link);
+        if (box) boxes.add(box);
+      });
+      article.querySelectorAll('a').forEach(link => {
+        if (!isPreviewCard(link)) return;
+        link.dataset.xeCard = '1';
+        boxes.add(link);
+      });
+      article.querySelectorAll('[data-testid="card.wrapper"]').forEach(box => boxes.add(box));
+    });
+    boxes.forEach(box => {
+      if (box.dataset.xeMedia === width) return;
+      box.dataset.xeMedia = width;
+      box.style.width = width;
+      box.style.maxWidth = '100%';
+      box.style.minWidth = '0';
+    });
+  }
+
+  function updateMediaStyle() {
+    document.querySelectorAll('[data-xe-media]').forEach(el => {
+      delete el.dataset.xeMedia;
+    });
+    dynamicStyles.media.textContent = `
+      main a[href*="/photo/"],
+      main a[href*="/video/"] {
+        min-width: 0 !important;
+        max-width: 100% !important;
+      }
+      main a[href*="/photo/"] img,
+      main a[href*="/video/"] img,
+      main a[href*="/video/"] video {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: 100% !important;
+        object-fit: cover !important;
+      }
+      a[data-xe-card] img,
+      [data-testid="card.wrapper"] img {
+        max-width: 100% !important;
+        height: auto !important;
+      }
+    `;
+    applyMediaBoxes();
+    scheduleLayout();
+  }
   function updateCompactStyle() {
     if (CONFIG.compactMode) {
       dynamicStyles.compact.textContent = `
@@ -545,6 +709,7 @@
     updateGrokStyle();
     updateFloatingComposeStyle();
     updateCompactStyle();
+    updateMediaStyle();
   }
 
   // ==================== UI 组件 ====================
@@ -590,6 +755,36 @@
     return wrapper;
   }
 
+  function createRange(label, key, onChange) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'xe-option xe-range';
+
+    const labelEl = document.createElement('label');
+    labelEl.textContent = label;
+
+    const valueEl = document.createElement('span');
+    valueEl.className = 'xe-range-value';
+    valueEl.textContent = CONFIG[key] + '%';
+
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = '30';
+    input.max = '100';
+    input.step = '10';
+    input.value = CONFIG[key];
+    input.addEventListener('input', () => {
+      CONFIG[key] = Number(input.value);
+      valueEl.textContent = CONFIG[key] + '%';
+      GM_setValue(key, CONFIG[key]);
+      if (onChange) onChange(CONFIG[key]);
+    });
+
+    wrapper.appendChild(labelEl);
+    wrapper.appendChild(valueEl);
+    wrapper.appendChild(input);
+    return wrapper;
+  }
+
   // 创建分隔线
   function createDivider() {
     const div = document.createElement('div');
@@ -619,6 +814,7 @@
     panel.appendChild(createToggle('隐藏右侧边栏', 'rightSidebarHidden', updateRightSidebarStyle));
     panel.appendChild(createToggle('双列布局', 'dualColumn', updateDualColumnStyle));
     panel.appendChild(createToggle('紧凑模式', 'compactMode', updateCompactStyle));
+    panel.appendChild(createRange('图片、视频和链接卡片', 'mediaScale', updateMediaStyle));
 
     panel.appendChild(createDivider());
 
@@ -680,10 +876,14 @@
 
   function updateToggleButton() {
     const btn = document.getElementById('xe-sidebar-toggle');
-    if (btn) {
-      btn.textContent = CONFIG.sidebarCollapsed ? '▶' : '◀';
-      btn.title = CONFIG.sidebarCollapsed ? '展开菜单 (Alt+S)' : '折叠菜单 (Alt+S)';
-    }
+    if (!btn) return;
+    btn.textContent = CONFIG.sidebarCollapsed ? '▶' : '◀';
+    btn.title = CONFIG.sidebarCollapsed ? '展开菜单 (Alt+S)' : '折叠菜单 (Alt+S)';
+    requestAnimationFrame(() => {
+      const side = sidebarEl();
+      const width = side ? side.getBoundingClientRect().width : 72;
+      btn.style.left = Math.round(width) + 'px';
+    });
   }
 
   // ==================== 点击外部关闭面板 ====================
@@ -795,11 +995,12 @@
         // 窗口大小变化：更新菜单宽度变量并重排
         window.addEventListener('resize', () => {
           updateHeaderWidthVar();
+          updateToggleButton();
           scheduleLayout();
         });
         scheduleLayout();
 
-        console.log('[X 浏览增强器] v2.3.0 已加载 ✓');
+        console.log('[X 浏览增强器] v2.4.6 已加载 ✓');
       }
     }, 100);
   }
