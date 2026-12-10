@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/872575323/X-Twitter-/issues
 // @downloadURL  https://raw.githubusercontent.com/872575323/X-Twitter-/main/x-enhancer.user.js
 // @updateURL    https://raw.githubusercontent.com/872575323/X-Twitter-/main/x-enhancer.user.js
-// @version      2.4.6
+// @version      2.5.0
 // @description  优化 X/Twitter 浏览体验：可折叠左侧菜单、隐藏右侧广告、双列布局、清爽阅读模式
 // @author       Kiro
 // @match        https://x.com/*
@@ -37,6 +37,8 @@
     compactMode: GM_getValue('compactMode', false),
     // 图片和视频相对原来 516px 的百分比，100 为原大
     mediaScale: GM_getValue('mediaScale', 100),
+    // 隐藏右栏后每条帖子的宽度（px），双列时每一列都是这个宽度
+    feedWidth: GM_getValue('feedWidth', 700),
   };
 
   // ==================== 样式注入 ====================
@@ -282,7 +284,14 @@
         display: none !important;
       }
     ` : '';
-    dynamicStyles.sidebar.textContent = oldCollapsed + `
+    const collapsedWidth = CONFIG.sidebarCollapsed ? `
+      [class*="72px+184px"] {
+        width: 72px !important;
+        min-width: 72px !important;
+        max-width: 72px !important;
+      }
+    ` : '';
+    dynamicStyles.sidebar.textContent = oldCollapsed + collapsedWidth + `
       [class*="72px+184px"] {
         --x-sidebar-expanded: ${expanded} !important;
       }
@@ -302,20 +311,31 @@
         [class*="x-main-column-width)_minmax"] {
           grid-template-columns: minmax(0, 1fr) !important;
         }
-        div[data-testid="primaryColumn"]:not(.xe-dual-mode) {
-          max-width: 900px !important;
+        div[data-testid="primaryColumn"] {
+          max-width: var(--xe-feed-max, none) !important;
+          width: 100% !important;
+          margin-left: 0 !important;
+          margin-right: 0 !important;
         }
         /* 旧版帖子外面还有一层 max-width:600px，不拆掉的话右边会空一截 */
         div[data-testid="primaryColumn"] [style*="max-width: 600px"],
         div[data-testid="primaryColumn"] [style*="max-width:600px"] {
           max-width: 100% !important;
         }
-        /* 单列时主栏放宽，但不超过原来一屏的阅读宽度 */
+        /* 新版 main 用 mx-auto 居中，左边会空出一大条，改成贴着左栏 */
         [class*="--x-main-column-width:600px"] {
-          --x-main-column-width: min(920px, 100%) !important;
+          --x-main-column-width: 100% !important;
+          max-width: none !important;
+          padding-left: 0 !important;
+          padding-inline-start: 0 !important;
         }
-        main:not(.xe-dual-mode) {
-          max-width: min(920px, 100%) !important;
+        /* 贴着左栏，宽度按设置里的「帖子宽度」封顶 */
+        main {
+          margin-left: 0 !important;
+          margin-right: 0 !important;
+          margin-inline: 0 !important;
+          max-width: var(--xe-feed-max, none) !important;
+          width: 100% !important;
         }
         main [class*="x-timeline-max-width"] {
           max-width: 100% !important;
@@ -339,14 +359,21 @@
     });
   }
 
+  // 单列：主栏 = 帖子宽度；双列：两列帖子宽度 + 中间 16px 间距
+  function updateFeedWidth() {
+    const w = Math.min(1200, Math.max(500, Number(CONFIG.feedWidth) || 700));
+    const max = CONFIG.dualColumn ? w * 2 + 16 : w;
+    document.documentElement.style.setProperty('--xe-feed-max', max + 'px');
+    scheduleLayout();
+  }
+
   function updateDualColumnStyle() {
     syncDualModeClass();
+    updateFeedWidth();
 
     if (CONFIG.dualColumn) {
       dynamicStyles.dualColumn.textContent = `
-        main.xe-dual-mode,
         main.xe-dual-mode [class*="x-timeline-max-width"],
-        div[data-testid="primaryColumn"].xe-dual-mode,
         div[data-testid="primaryColumn"].xe-dual-mode [style*="max-width: 600px"],
         div[data-testid="primaryColumn"].xe-dual-mode [style*="max-width:600px"] {
           max-width: none !important;
@@ -636,9 +663,35 @@
     return !!a.querySelector('img');
   }
 
+  // 新版视频没有 /video/ 链接：从播放器往上找，取和播放器一样大的最外层框
+  function videoBox(player) {
+    const cached = player.closest('[data-xe-video]');
+    if (cached) return cached;
+    let best = null;
+    let node = player;
+    while (node.parentElement && node.parentElement.tagName !== 'ARTICLE') {
+      const a = node.getBoundingClientRect();
+      const b = node.parentElement.getBoundingClientRect();
+      if (a.width < 50 || Math.abs(a.width - b.width) > 1 || Math.abs(a.height - b.height) > 1) break;
+      node = node.parentElement;
+      best = node;
+    }
+    return best;
+  }
+
   function applyMediaBoxes() {
     const width = mediaWidthPx() + 'px';
     const boxes = new Set();
+    document.querySelectorAll('main article [class*="aspect-video"]').forEach(player => {
+      const box = videoBox(player);
+      if (!box) return;
+      box.dataset.xeVideo = '1';
+      if (box.dataset.xeMedia === width) return;
+      box.dataset.xeMedia = width;
+      // 只写宽度；竖屏视频 X 自带的 max-width 要保留，否则会被放大
+      box.style.width = width;
+      box.style.minWidth = '0';
+    });
     document.querySelectorAll('main article').forEach(article => {
       article.querySelectorAll(MEDIA_LINK).forEach(link => {
         const box = tightMediaBox(link);
@@ -755,7 +808,8 @@
     return wrapper;
   }
 
-  function createRange(label, key, onChange) {
+  function createRange(label, key, onChange, opts = {}) {
+    const { min = 30, max = 100, step = 10, unit = '%' } = opts;
     const wrapper = document.createElement('div');
     wrapper.className = 'xe-option xe-range';
 
@@ -764,17 +818,17 @@
 
     const valueEl = document.createElement('span');
     valueEl.className = 'xe-range-value';
-    valueEl.textContent = CONFIG[key] + '%';
+    valueEl.textContent = CONFIG[key] + unit;
 
     const input = document.createElement('input');
     input.type = 'range';
-    input.min = '30';
-    input.max = '100';
-    input.step = '10';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
     input.value = CONFIG[key];
     input.addEventListener('input', () => {
       CONFIG[key] = Number(input.value);
-      valueEl.textContent = CONFIG[key] + '%';
+      valueEl.textContent = CONFIG[key] + unit;
       GM_setValue(key, CONFIG[key]);
       if (onChange) onChange(CONFIG[key]);
     });
@@ -814,6 +868,7 @@
     panel.appendChild(createToggle('隐藏右侧边栏', 'rightSidebarHidden', updateRightSidebarStyle));
     panel.appendChild(createToggle('双列布局', 'dualColumn', updateDualColumnStyle));
     panel.appendChild(createToggle('紧凑模式', 'compactMode', updateCompactStyle));
+    panel.appendChild(createRange('帖子宽度（隐藏右栏时）', 'feedWidth', updateFeedWidth, { min: 500, max: 1200, step: 50, unit: 'px' }));
     panel.appendChild(createRange('图片、视频和链接卡片', 'mediaScale', updateMediaStyle));
 
     panel.appendChild(createDivider());
@@ -1000,7 +1055,7 @@
         });
         scheduleLayout();
 
-        console.log('[X 浏览增强器] v2.4.6 已加载 ✓');
+        console.log('[X 浏览增强器] v2.5.0 已加载 ✓');
       }
     }, 100);
   }
